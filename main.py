@@ -1,9 +1,10 @@
-from flask import Blueprint, flash, render_template, url_for, request, redirect, send_file
-from flask_login import login_required, current_user
 import io
+import time
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+from flask_login import login_required, current_user
+from flask import Blueprint, flash, render_template, url_for, request, redirect, send_file, jsonify
 
 try:
     from .models import User, Workout
@@ -12,7 +13,25 @@ except ImportError:
     from models import User, Workout
     from __init__ import db
 
+capacity = 10
+generation_rate = 2
+consume_rate = 1
+last_refill = time.time()
+
 main = Blueprint("main", __name__)
+
+def check_rate_limit() -> bool:
+    if not capacity == 10:
+        time_elapsed = time.time() - last_refill
+        capacity += int(generation_rate * time_elapsed)
+        capacity = min(capacity, 10)
+        last_refill = time.now()
+
+    if not capacity < 1:
+        capacity -= 1
+        return True
+    
+    return False
 
 @main.route('/')
 def home():
@@ -30,16 +49,22 @@ def new_workout():
         return render_template('create_new_workout.html')
     
     if request.method == 'POST':
-        count = request.form.get('count')
-        comment = request.form.get('comment')
-        workout = Workout(count=count, comment=comment, author=current_user)
+        if check_rate_limit():
+            count = request.form.get('count')
+            comment = request.form.get('comment')
+            workout = Workout(count=count, comment=comment, author=current_user)
 
-        db.session.add(workout)
-        db.session.commit()
+            db.session.add(workout)
+            db.session.commit()
+
+            flash("Your workout has been added")
+            return redirect(url_for('main.get_workouts')), 200
         
-        flash("Your workout has been added")
-        return redirect(url_for('main.get_workouts'))
-    
+        else:
+            flash("Rate Limit reached. Request blocked.")
+            return jsonify({"message":"Request blocked due to Rate Limit reached."}), 403
+
+
 @main.route('/api/getWorkouts', methods=['GET'])
 @login_required
 def get_workouts():
@@ -74,25 +99,35 @@ def plot_graph():
 @main.route('/api/updateWorkout/<int:workout_id>', methods=['GET','POST', 'PUT'])
 @login_required
 def update_workout(workout_id):
-    workout = Workout.query.get_or_404(workout_id)
+    if check_rate_limit():
+        workout = Workout.query.get_or_404(workout_id)
+        
+        if request.method == 'POST':
+            workout.count = request.form.get('count')
+            workout.comment = request.form.get('comment')
 
-    if request.method == 'POST':
-        workout.count = request.form.get('count')
-        workout.comment = request.form.get('comment')
+            db.session.commit()
+            flash("Your workout has been updated")
+            return redirect(url_for('main.get_workouts'))
 
-        db.session.commit()
-        flash("Your workout has been updated")
-        return redirect(url_for('main.get_workouts'))
-
-    return render_template("update_workout.html", workout=workout)
+        return render_template("update_workout.html", workout=workout)
+    
+    else:
+        flash("Rate Limit reached. Request blocked.")
+        return jsonify({"message":"Request blocked due to Rate Limit reached."}), 403
 
 @main.route('/api/deleteWorkout/<int:workout_id>', methods=['GET'])
 @login_required
 def delete_workout(workout_id):
-    workout = Workout.query.get_or_404(workout_id)
+    if check_rate_limit():
+        workout = Workout.query.get_or_404(workout_id)
 
-    db.session.delete(workout)
-    db.session.commit()
+        db.session.delete(workout)
+        db.session.commit()
 
-    flash("Your workout has been deleted")
-    return redirect(url_for('main.get_workouts'))
+        flash("Your workout has been deleted")
+        return redirect(url_for('main.get_workouts'))
+    
+    else:
+        flash("Rate Limit reached. Request blocked.")
+        return jsonify({"message":"Request blocked due to Rate Limit reached."})

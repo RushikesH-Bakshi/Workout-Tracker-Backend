@@ -12,14 +12,7 @@ venv
 
 # Database file
 database.db
-
-# Node modules
-node_modules/
-
-# Next.js build output
-.next/
+database.sql
 
 # Notes
 notes.txt
-node_modules
-.next

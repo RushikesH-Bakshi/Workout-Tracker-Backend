@@ -4,7 +4,6 @@ from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from datetime import timedelta
-from waitress import serve
 from dotenv import load_dotenv
 
 load_dotenv(dotenv_path=".flaskenv", verbose=True)
