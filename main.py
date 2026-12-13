@@ -38,9 +38,11 @@ def home():
     return redirect('./pages/index.js')
 
 @main.route('/api/profile')
-@login_required
 def profile():
-    return redirect('./pages/_app.js', name=current_user.name)
+    if not current_user.is_authenticated:
+        return jsonify({"message": "Not authenticated"}), 401
+
+    return jsonify({"user": {"id": current_user.id, "name": current_user.name, "email": current_user.email}}), 200
 
 @main.route('/api/newWorkout', methods=['GET', 'POST'])
 @login_required
@@ -95,6 +97,35 @@ def plot_graph():
     buf.seek(0)
 
     return send_file(buf, mimetype='image/png', as_attachment=False, download_name='workout_plot.png')
+
+@main.route('/api/workouts/<int:workout_id>', methods=['GET', 'PUT', 'DELETE'])
+@login_required
+def workout_detail(workout_id):
+    workout = Workout.query.get_or_404(workout_id)
+
+    if workout.author != current_user:
+        return jsonify({"message": "Forbidden"}), 403
+
+    if request.method == 'GET':
+        return jsonify({"workout": {"id": workout.id, "count": workout.count, "comment": workout.comment, "date_posted": workout.date_posted.isoformat()}}), 200
+
+    if request.method == 'PUT':
+        data = request.get_json(silent=True) or request.form
+        count = data.get('count')
+        comment = data.get('comment')
+
+        if count is not None:
+            workout.count = int(count)
+        if comment is not None:
+            workout.comment = comment
+
+        db.session.commit()
+        return jsonify({"message": "Workout updated successfully", "workout": {"id": workout.id, "count": workout.count, "comment": workout.comment, "date_posted": workout.date_posted.isoformat()}}), 200
+
+    db.session.delete(workout)
+    db.session.commit()
+    return jsonify({"message": "Workout deleted successfully"}), 200
+
 
 @main.route('/api/updateWorkout/<int:workout_id>', methods=['GET','POST', 'PUT'])
 @login_required
