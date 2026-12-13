@@ -1,6 +1,7 @@
-from flask import Blueprint, render_template, url_for, request, redirect, jsonify
+from flask import Blueprint, url_for, request, redirect, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import login_user, logout_user, login_required
+from typing import Any, Mapping
 
 try:
     from .models import User
@@ -12,7 +13,7 @@ except ImportError:
 
 auth = Blueprint("auth", __name__)
 
-def _get_request_payload():
+def _get_request_payload() -> Mapping[str, Any]:
     if request.is_json:
         return request.get_json(silent=True) or {}
     return request.form
@@ -21,7 +22,7 @@ def _get_request_payload():
 @auth.route("/api/signin", methods=['GET', 'POST'])
 def signin():
     if request.method == 'GET':
-        return render_template("signin.html")
+        return jsonify({"message": "Signin endpoint"}), 200
 
     if request.method == 'POST':
         data = _get_request_payload()
@@ -37,7 +38,10 @@ def signin():
         if user:
             return jsonify({"message": "User already exists"}), 409
 
-        new_user = User(name=name, email=email, password=generate_password_hash(password, method='pbkdf2:sha256'))
+        new_user = User()
+        new_user.name = name
+        new_user.email = email
+        new_user.password = generate_password_hash(password, method='pbkdf2:sha256')
 
         db.session.add(new_user)
         db.session.commit()
@@ -47,21 +51,26 @@ def signin():
 
         return redirect(url_for('auth.login'))
 
+    return jsonify({"message": "Method not allowed"}), 405
+
 @auth.route("/api/login", methods=['GET', 'POST'])
 def login():
     if request.method == 'GET':
-        return render_template('login.html')
+        return jsonify({"message": "Login endpoint"}), 200
 
     if request.method == 'POST':
         data = _get_request_payload()
         email = data.get("email")
         password = data.get("password")
+        if not email or not password:
+            return jsonify({"message": "Email and password are required"}), 400
+
         remember_value = data.get("remember", False)
         remember = remember_value in (True, "true", "True", "on", "1", 1)
 
         user = User.query.filter_by(email=email).first()
 
-        if not user or not check_password_hash(user.password, password):
+        if not user or not user.password or not check_password_hash(user.password, password):
             return jsonify({"message": "Invalid email or password"}), 401
 
         login_user(user, remember=remember)
@@ -70,6 +79,8 @@ def login():
             return jsonify({"message": "Login successful", "user": {"id": user.id, "name": user.name, "email": user.email}}), 200
 
         return redirect(url_for('main.profile'))
+
+    return jsonify({"message": "Method not allowed"}), 405
 
 @auth.route("/api/logout")
 @login_required

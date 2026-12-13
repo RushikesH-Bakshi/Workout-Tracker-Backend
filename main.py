@@ -21,11 +21,13 @@ last_refill = time.time()
 main = Blueprint("main", __name__)
 
 def check_rate_limit() -> bool:
+    global capacity, generation_rate, consume_rate, last_refill
+    
     if not capacity == 10:
         time_elapsed = time.time() - last_refill
         capacity += int(generation_rate * time_elapsed)
         capacity = min(capacity, 10)
-        last_refill = time.now()
+        last_refill = time.time()
 
     if not capacity < 1:
         capacity -= 1
@@ -54,7 +56,9 @@ def new_workout():
         if check_rate_limit():
             count = request.form.get('count')
             comment = request.form.get('comment')
-            workout = Workout(count=count, comment=comment, author=current_user)
+            workout = Workout(author=current_user)
+            workout.count = count
+            workout.comment = comment
 
             db.session.add(workout)
             db.session.commit()
@@ -65,6 +69,8 @@ def new_workout():
         else:
             flash("Rate Limit reached. Request blocked.")
             return jsonify({"message":"Request blocked due to Rate Limit reached."}), 403
+    
+    return jsonify({"message": "Method not allowed"}), 405
 
 
 @main.route('/api/getWorkouts', methods=['GET'])
@@ -72,7 +78,7 @@ def new_workout():
 def get_workouts():
     page = request.args.get('page', 1, type=int)
     user = User.query.filter_by(email=current_user.email).first_or_404()
-    pushup = Workout.query.filter_by(author=current_user).paginate(page=page, per_page=6)
+    pushup = Workout.query.filter_by(author=current_user).paginate(page=page, per_page=10)
     return render_template("all_workouts.html", user=user, workouts=pushup)
 
 @main.route('/api/plotGraph', methods=['GET'])

@@ -12,7 +12,7 @@ class User(db.Model, UserMixin):
     name = db.Column(db.String(100))
     email = db.Column(db.String(100), unique=True)
     password = db.Column(db.String(100))
-    workouts = db.relationship('Workout', backref='author' ,lazy=True)
+    workouts = db.relationship('Workout', backref='author', lazy=True)
 
 class Workout(db.Model):
     id = db.Column(db.Integer, primary_key=True)

@@ -10,9 +10,8 @@ venv
 # ENV Variables
 .flaskenv
 
-# Database file
-database.db
-database.sql
-
 # Notes
 notes.txt
+
+nohup.out
+workout.db
