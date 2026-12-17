@@ -4,14 +4,16 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from flask_login import login_required, current_user
-from flask import Blueprint, flash, render_template, url_for, request, redirect, send_file, jsonify
+from flask import Blueprint, request, send_file, jsonify
 
-try:
-    from .models import User, Workout
-    from . import db
-except ImportError:
-    from models import User, Workout
-    from __init__ import db
+# try:
+#     from .models import Workout
+#     from . import db
+# except ImportError:
+#     from models import Workout
+#     from __init__ import db
+
+from __init__ import get_azure_db_connection
 
 capacity = 10
 generation_rate = 2
@@ -35,9 +37,20 @@ def check_rate_limit() -> bool:
     
     return False
 
+def parse_workout_count(value):
+    if isinstance(value, bool):
+        raise ValueError("Count must be a non-negative integer")
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("Count must be a non-negative integer") from None
+    if count < 0 or (isinstance(value, float) and not value.is_integer()):
+        raise ValueError("Count must be a non-negative integer")
+    return count
+
 @main.route('/')
 def home():
-    return redirect('./pages/index.js')
+    return redirect("http://172.128.34.4:7010")
 
 @main.route('/api/profile')
 def profile():
@@ -46,53 +59,105 @@ def profile():
 
     return jsonify({"user": {"id": current_user.id, "name": current_user.name, "email": current_user.email}}), 200
 
-@main.route('/api/newWorkout', methods=['GET', 'POST'])
+@main.route('/api/workouts', methods=['GET', 'POST'])
 @login_required
-def new_workout():
+def workouts():
+    conn = get_azure_db_connection()
+    cursor = conn.cursor()
+    
     if request.method == 'GET':
-        return render_template('create_new_workout.html')
-    
-    if request.method == 'POST':
-        if check_rate_limit():
-            count = request.form.get('count')
-            comment = request.form.get('comment')
-            workout = Workout(author=current_user)
-            workout.count = count
-            workout.comment = comment
-
-            db.session.add(workout)
-            db.session.commit()
-
-            flash("Your workout has been added")
-            return redirect(url_for('main.get_workouts')), 200
+        print(f"current_user from /api/workouts: {current_user.id, current_user.name, current_user.email}")
+        page = request.args.get('page', 1, type=int)
+        if page < 1:
+            return jsonify({"message": "Page must be a positive integer"}), 400
         
-        else:
-            flash("Rate Limit reached. Request blocked.")
-            return jsonify({"message":"Request blocked due to Rate Limit reached."}), 403
-    
-    return jsonify({"message": "Method not allowed"}), 405
+        per_page = 10
+        offset = (page-1)*per_page
 
+        total = cursor.execute(
+            "SELECT COUNT(*) FROM Workout WHERE user_id = ?",
+            (current_user.id,),
+        ).fetchone()[0]
+        workouts = cursor.execute("SELECT * FROM Workout WHERE user_id = ? ORDER BY date_posted ASC, id ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", (current_user.id, offset, per_page)).fetchall()
+        print(f"\nworkouts: {workouts}")
 
-@main.route('/api/getWorkouts', methods=['GET'])
-@login_required
-def get_workouts():
-    page = request.args.get('page', 1, type=int)
-    user = User.query.filter_by(email=current_user.email).first_or_404()
-    pushup = Workout.query.filter_by(author=current_user).paginate(page=page, per_page=10)
-    return render_template("all_workouts.html", user=user, workouts=pushup)
+        # workouts = Workout.query.filter_by(author=current_user).order_by(
+        #     Workout.date_posted.desc(), Workout.id.desc()
+        # ).paginate(page=page, per_page=10, error_out=False)
+        
+        return jsonify({
+            "workouts": [
+                {
+                    "id": workout[0],
+                    "count": workout[1],
+                    "comment": workout[2],
+                    "date_posted": workout[3],
+                }
+                for workout in workouts
+            ],
+            "page": page,
+            "pages": (total + per_page - 1) // per_page,
+            "total": total,
+        }), 200
+
+    data = request.get_json(silent=True)
+    print(f"\ndata from add_workout: {data}")
+
+    if data is None:
+        data = request.form
+    if not hasattr(data, 'get'):
+        return jsonify({"message": "A workout object is required"}), 400
+
+    try:
+        count = parse_workout_count(data.get('count'))
+        print(f"\ncount: {count}")
+    except ValueError as error:
+        return jsonify({"message": str(error)}), 400
+
+    comment = data.get('comment', '')
+    print(f"comment: {comment}")
+    if not isinstance(comment, str):
+        return jsonify({"message": "Comment must be text"}), 400
+
+    if not check_rate_limit():
+        return jsonify({"message": "Request blocked due to rate limit"}), 403
+
+    new_workout = cursor.execute("INSERT INTO Workout (user_id, count, comment) OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.count, INSERTED.comment VALUES (?, ?, ?)", (current_user.id, count, comment)).fetchone()
+    print(f"\nnew_workout after inserted: {new_workout}")
+    conn.commit()
+    # workout = Workout(author=current_user, count=count, comment=comment)
+    # db.session.add(workout)
+    # db.session.commit()
+
+    return jsonify({
+        "message": "Workout created successfully",
+        "workout": {
+            "id": new_workout[0],
+            "count": new_workout[2],
+            "comment": new_workout[3]
+        },
+    }), 201
 
 @main.route('/api/plotGraph', methods=['GET'])
 @login_required
 def plot_graph():
-    workout_counts_list = [count for (count,) in Workout.query.with_entities(Workout.count).filter_by(author=current_user).all()]
-    workout_dates_list = [date for (date,) in Workout.query.with_entities(Workout.date_posted).filter_by(author=current_user).all()]
+    conn = get_azure_db_connection()
+    cursor = conn.cursor()
 
-    if not workout_counts_list or not workout_dates_list:
-        flash("No workouts available to plot.")
-        return redirect(url_for('main.get_workouts'))
+    workouts = cursor.execute(
+        "SELECT [count], date_posted FROM Workout WHERE user_id = ? ORDER BY date_posted ASC, id ASC",
+        (current_user.id,),
+    ).fetchall()
+
+    if not workouts:
+        return jsonify({"message": "No workouts available to plot"}), 404
 
     fig, ax = plt.subplots()
-    ax.plot(workout_dates_list, workout_counts_list, marker='o')
+    ax.plot(
+        [workout[1] for workout in workouts],
+        [workout[0] for workout in workouts],
+        marker='o',
+    )
     ax.set_xlabel('Date of Workout', labelpad=20)
     ax.set_ylabel('Workout Count', labelpad=20)
     fig.autofmt_xdate()
@@ -107,64 +172,57 @@ def plot_graph():
 @main.route('/api/workouts/<int:workout_id>', methods=['GET', 'PUT', 'DELETE'])
 @login_required
 def workout_detail(workout_id):
-    workout = Workout.query.get_or_404(workout_id)
+    conn = get_azure_db_connection()
+    cursor = conn.cursor()
+    workout = cursor.execute(
+        "SELECT id, [count], comment, date_posted FROM Workout WHERE id = ? AND user_id = ?",
+        (workout_id, current_user.id),
+    ).fetchone()
 
-    if workout.author != current_user:
-        return jsonify({"message": "Forbidden"}), 403
+    if workout is None:
+        return jsonify({"message": "Workout not found"}), 404
 
     if request.method == 'GET':
-        return jsonify({"workout": {"id": workout.id, "count": workout.count, "comment": workout.comment, "date_posted": workout.date_posted.isoformat()}}), 200
+        return jsonify({"workout": {"id": workout[0], "count": workout[1], "comment": workout[2], "date_posted": workout[3].isoformat()}}), 200
 
     if request.method == 'PUT':
         data = request.get_json(silent=True) or request.form
+        if not hasattr(data, 'get'):
+            return jsonify({"message": "A workout object is required"}), 400
         count = data.get('count')
         comment = data.get('comment')
 
         if count is not None:
-            workout.count = int(count)
+            try:
+                count = parse_workout_count(count)
+            except ValueError as error:
+                return jsonify({"message": str(error)}), 400
+        else:
+            count = workout[1]
         if comment is not None:
-            workout.comment = comment
+            if not isinstance(comment, str):
+                return jsonify({"message": "Comment must be text"}), 400
+        else:
+            comment = workout[2]
 
-        db.session.commit()
-        return jsonify({"message": "Workout updated successfully", "workout": {"id": workout.id, "count": workout.count, "comment": workout.comment, "date_posted": workout.date_posted.isoformat()}}), 200
+        cursor.execute(
+            "UPDATE Workout SET [count] = ?, comment = ? WHERE id = ? AND user_id = ?",
+            (count, comment, workout_id, current_user.id),
+        )
+        conn.commit()
+        return jsonify({
+            "message": "Workout updated successfully",
+            "workout": {
+                "id": workout[0],
+                "count": count,
+                "comment": comment,
+                "date_posted": workout[3].isoformat(),
+            },
+        }), 200
 
-    db.session.delete(workout)
-    db.session.commit()
+    cursor.execute(
+        "DELETE FROM Workout WHERE id = ? AND user_id = ?",
+        (workout_id, current_user.id),
+    )
+    conn.commit()
     return jsonify({"message": "Workout deleted successfully"}), 200
-
-
-@main.route('/api/updateWorkout/<int:workout_id>', methods=['GET','POST', 'PUT'])
-@login_required
-def update_workout(workout_id):
-    if check_rate_limit():
-        workout = Workout.query.get_or_404(workout_id)
-        
-        if request.method == 'POST':
-            workout.count = request.form.get('count')
-            workout.comment = request.form.get('comment')
-
-            db.session.commit()
-            flash("Your workout has been updated")
-            return redirect(url_for('main.get_workouts'))
-
-        return render_template("update_workout.html", workout=workout)
-    
-    else:
-        flash("Rate Limit reached. Request blocked.")
-        return jsonify({"message":"Request blocked due to Rate Limit reached."}), 403
-
-@main.route('/api/deleteWorkout/<int:workout_id>', methods=['GET'])
-@login_required
-def delete_workout(workout_id):
-    if check_rate_limit():
-        workout = Workout.query.get_or_404(workout_id)
-
-        db.session.delete(workout)
-        db.session.commit()
-
-        flash("Your workout has been deleted")
-        return redirect(url_for('main.get_workouts'))
-    
-    else:
-        flash("Rate Limit reached. Request blocked.")
-        return jsonify({"message":"Request blocked due to Rate Limit reached."})
