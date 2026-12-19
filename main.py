@@ -50,7 +50,7 @@ def parse_workout_count(value):
 
 @main.route('/')
 def home():
-    return redirect("http://172.128.34.4:7010")
+    return redirect("http://172.198.52.54:7010")
 
 @main.route('/api/profile')
 def profile():
@@ -226,3 +226,25 @@ def workout_detail(workout_id):
     )
     conn.commit()
     return jsonify({"message": "Workout deleted successfully"}), 200
+
+
+@main.route('/api/deleteUser', methods=['DELETE'])
+@login_required
+def delete_user():
+    conn = get_azure_db_connection()
+    cursor = conn.cursor()
+
+    try:
+        user_id = cursor.execute("SELECT id FROM [User] where id = ?", (current_user.id)).fetchone()
+        print(f"\nuser_id: {user_id}")
+        if not user_id:
+            return jsonify({"message":"User not found"}), 404
+        
+        cursor.execute("DELETE FROM [User] WHERE id = ?", (user_id))
+        conn.commit()
+        print(f"User Account deleted successfully: ({current_user.id}, {current_user.name})")
+        return jsonify({"message":"User Account deleted successfully"}), 200
+    
+    except Exception as e:
+        print(f"Error occurred while deleting user: {e}")
+        return jsonify({"message":f"Failed to delete User: {current_user.name}"}), 500

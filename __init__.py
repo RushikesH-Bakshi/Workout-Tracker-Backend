@@ -33,7 +33,7 @@ def create_app():
 
     @app.after_request
     def add_frontend_cors_headers(response):
-        allowed_origins = {"http://172.128.34.4:7010", 'http://localhost:7010'}
+        allowed_origins = {"http://172.198.52.54:7010", 'http://localhost:7010'}
         if request.path.startswith('/api/') and request.headers.get('Origin') in allowed_origins:
             frontend_origin = request.headers['Origin']
             response.headers['Access-Control-Allow-Origin'] = frontend_origin
@@ -55,14 +55,14 @@ def create_app():
     login_manager = LoginManager()
     setattr(login_manager, 'login_view', login_view)
 
+    login_manager.init_app(app)
+
     @login_manager.unauthorized_handler
     def unauthorized():
         print("Inside unauthorized_handler")
         if request.path.startswith('/api/'):
             return jsonify({"message": "Login required"}), 401
         return redirect(url_for(login_view, next=request.url))
-
-    login_manager.init_app(app)
 
     # with app.app_context():
     #     db.create_all()
