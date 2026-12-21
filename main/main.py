@@ -50,7 +50,7 @@ def parse_workout_count(value):
 
 @main.route('/')
 def home():
-    return redirect("http://172.198.52.54:7010")
+    return redirect("http://172.128.36.53:7010")
 
 @main.route('/api/profile')
 def profile():
