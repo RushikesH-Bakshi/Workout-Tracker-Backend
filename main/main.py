@@ -4,14 +4,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from flask_login import login_required, current_user
-from flask import Blueprint, request, send_file, jsonify
-
-# try:
-#     from .models import Workout
-#     from . import db
-# except ImportError:
-#     from models import Workout
-#     from __init__ import db
+from flask import Blueprint, request, send_file, jsonify, redirect
 
 from __init__ import get_azure_db_connection
 
@@ -50,7 +43,7 @@ def parse_workout_count(value):
 
 @main.route('/')
 def home():
-    return redirect("http://172.128.36.53:7010")
+    return redirect("http://172.198.129.36:7010")
 
 @main.route('/api/profile')
 def profile():
@@ -74,17 +67,11 @@ def workouts():
         per_page = 10
         offset = (page-1)*per_page
 
-        total = cursor.execute(
-            "SELECT COUNT(*) FROM Workout WHERE user_id = ?",
-            (current_user.id,),
-        ).fetchone()[0]
+        total_row = cursor.execute("SELECT COUNT(*) FROM Workout WHERE user_id = ?", (current_user.id,)).fetchone()
+        total = total_row[0] if total_row is not None else 0
         workouts = cursor.execute("SELECT * FROM Workout WHERE user_id = ? ORDER BY date_posted ASC, id ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", (current_user.id, offset, per_page)).fetchall()
         print(f"\nworkouts: {workouts}")
 
-        # workouts = Workout.query.filter_by(author=current_user).order_by(
-        #     Workout.date_posted.desc(), Workout.id.desc()
-        # ).paginate(page=page, per_page=10, error_out=False)
-        
         return jsonify({
             "workouts": [
                 {
@@ -124,10 +111,10 @@ def workouts():
 
     new_workout = cursor.execute("INSERT INTO Workout (user_id, count, comment) OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.count, INSERTED.comment VALUES (?, ?, ?)", (current_user.id, count, comment)).fetchone()
     print(f"\nnew_workout after inserted: {new_workout}")
+    if new_workout is None:
+        conn.rollback()
+        return jsonify({"message": "Failed to create workout"}), 500
     conn.commit()
-    # workout = Workout(author=current_user, count=count, comment=comment)
-    # db.session.add(workout)
-    # db.session.commit()
 
     return jsonify({
         "message": "Workout created successfully",

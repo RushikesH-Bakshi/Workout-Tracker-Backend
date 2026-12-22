@@ -3,13 +3,6 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import login_user, logout_user, login_required
 from typing import Any, Mapping
 
-# try:
-#     from .models import User
-#     from . import db
-# except ImportError:
-#     from models import User
-#     from __init__ import db
-
 from __init__ import DatabaseUser, get_azure_db_connection
 
 auth = Blueprint("auth", __name__)
@@ -43,24 +36,17 @@ def signin():
                 
                 if user:
                     return jsonify({"message": "User already exists"}), 409
-                
-        # user = User.query.filter_by(email=email).first()
 
         conn = get_azure_db_connection()
         print(f"\nConn: {conn}")
         cursor = conn.cursor()
         print(f"\nCursor: {cursor}")
         new_user = cursor.execute("INSERT INTO [User] (name, email, password) OUTPUT INSERTED.id, INSERTED.name, INSERTED.email VALUES (?, ?, ?)", (name, email, generate_password_hash(password, method="pbkdf2:sha256"))).fetchone()
+        if new_user is None:
+            conn.rollback()
+            return jsonify({"message": "Failed to create workout"}), 500
         conn.commit()
                 
-        # new_user = User()
-        # new_user.name = name
-        # new_user.email = email
-        # new_user.password = generate_password_hash(password, method='pbkdf2:sha256')
-
-        # db.session.add(new_user)
-        # db.session.commit()
-
         if request.is_json:
             return jsonify({"message": "User created successfully", "user": {"id": new_user[0], "name": new_user[1], "email": new_user[2]}}), 200
 
@@ -93,7 +79,6 @@ def login():
                     "SELECT id, name, email, password FROM [User] WHERE email = ?",
                     (email,),
                 ).fetchone()
-        # user = User.query.filter_by(email=email).first()
 
         if not user or not user[3] or not check_password_hash(user[3], password):
             return jsonify({"message": "Invalid email or password"}), 401

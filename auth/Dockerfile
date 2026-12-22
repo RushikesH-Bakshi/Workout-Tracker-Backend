@@ -3,11 +3,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-COPY auth/requirements.txt .
+COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY /init ./init
+COPY __init__.py .
 COPY /main ./main
 
 EXPOSE 7020
