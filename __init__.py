@@ -31,7 +31,7 @@ def create_app():
 
     @app.after_request
     def add_frontend_cors_headers(response):
-        allowed_origins = {"http://172.198.129.36:7010", 'http://localhost:7010'}
+        allowed_origins = {os.environ.get('PUBLIC_URL'), 'http://localhost:7010'}
         if request.path.startswith('/api/') and request.headers.get('Origin') in allowed_origins:
             frontend_origin = request.headers['Origin']
             response.headers['Access-Control-Allow-Origin'] = frontend_origin
