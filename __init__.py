@@ -15,14 +15,19 @@ class DatabaseUser(UserMixin):
         self.email = email
 
 def get_azure_db_connection():
-    azuresql_connection_str = os.environ.get('AZURE_SQL_CONNECTIONSTRING')
+    azuresql_connection_str = os.environ.get("AZURE_SQL_CONNECTIONSTRING")
     if azuresql_connection_str is None:
-        raise RuntimeError('AZURE_SQL_CONNECTIONSTRING is not set')
-    return mssql_python.connect(connection_str=azuresql_connection_str, timeout=30)
+        raise RuntimeError("AZURE_SQL_CONNECTIONSTRING is not set")
+    return mssql_python.connect(
+        connection_str=azuresql_connection_str,
+        timeout=30,
+    )
 
 def create_app():
     app = Flask(__name__)
     app.instance_path = os.path.join(os.getcwd())
+    app.extensions['azure_db_connection'] = get_azure_db_connection
+    app.extensions['database_user'] = DatabaseUser
 
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['REMEMBER_COOKIE_DURATION'] = timedelta(days=3)
@@ -68,11 +73,11 @@ def create_app():
         return DatabaseUser(row[0], row[1], row[2])
 
     try:
-        from .main import main as main_blueprint
-        from .auth import auth as auth_blueprint
+        from .main.main import main as main_blueprint
+        from .auth.auth import auth as auth_blueprint
     except ImportError:
-        from main import main as main_blueprint
-        from auth import auth as auth_blueprint
+        from main.main import main as main_blueprint
+        from auth.auth import auth as auth_blueprint
 
     app.register_blueprint(cast(Blueprint, main_blueprint))
     app.register_blueprint(cast(Blueprint, auth_blueprint))

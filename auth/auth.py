@@ -1,11 +1,15 @@
-from flask import Blueprint, url_for, request, redirect, jsonify
+from flask import Blueprint, url_for, request, redirect, jsonify, current_app
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import login_user, logout_user, login_required
 from typing import Any, Mapping
 
-from __init__ import DatabaseUser, get_azure_db_connection
-
 auth = Blueprint("auth", __name__)
+
+def get_azure_db_connection():
+    return current_app.extensions['azure_db_connection']()
+
+def create_database_user(user_id, name, email):
+    return current_app.extensions['database_user'](user_id, name, email)
 
 def _get_request_payload() -> Mapping[str, Any]:
     if request.is_json:
@@ -31,7 +35,10 @@ def signin():
             print(f"\nConn: {conn}")
             with conn.cursor() as cursor:
                 print(f"\nCursor: {cursor}")
-                user = cursor.execute("SELECT email FROM [User] WHERE email = ?", (email))
+                user = cursor.execute(
+                    "SELECT email FROM [User] WHERE email = ?",
+                    (email,),
+                ).fetchone()
                 print(f"\nUser: {user}")
                 
                 if user:
@@ -75,15 +82,12 @@ def login():
 
         with get_azure_db_connection() as conn:
             with conn.cursor() as cursor:
-                user = cursor.execute(
-                    "SELECT id, name, email, password FROM [User] WHERE email = ?",
-                    (email,),
-                ).fetchone()
+                user = cursor.execute("SELECT id, name, email, password FROM [User] WHERE email = ?", (email,),).fetchone()
 
         if not user or not user[3] or not check_password_hash(user[3], password):
             return jsonify({"message": "Invalid email or password"}), 401
 
-        authenticated_user = DatabaseUser(user[0], user[1], user[2])
+        authenticated_user = create_database_user(user[0], user[1], user[2])
         login_user(authenticated_user, remember=remember)
 
         if request.is_json:

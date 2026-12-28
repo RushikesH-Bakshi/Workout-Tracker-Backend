@@ -1,12 +1,17 @@
 import io
+import os
 import time
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from flask_login import login_required, current_user
-from flask import Blueprint, request, send_file, jsonify, redirect
+from flask import Blueprint, request, send_file, jsonify, redirect, current_app
+from dotenv import load_dotenv
 
-from __init__ import get_azure_db_connection
+load_dotenv(dotenv_path=".flaskenv", verbose=True, override=True)
+
+def get_azure_db_connection():
+    return current_app.extensions['azure_db_connection']()
 
 capacity = 10
 generation_rate = 2
@@ -43,7 +48,7 @@ def parse_workout_count(value):
 
 @main.route('/')
 def home():
-    return redirect("http://172.198.129.36:7010")
+    return redirect(os.environ["PUBLIC_URL"])
 
 @main.route('/api/profile')
 def profile():
@@ -222,12 +227,15 @@ def delete_user():
     cursor = conn.cursor()
 
     try:
-        user_id = cursor.execute("SELECT id FROM [User] where id = ?", (current_user.id)).fetchone()
+        user_id = cursor.execute(
+            "SELECT id FROM [User] WHERE id = ?",
+            (current_user.id,),
+        ).fetchone()
         print(f"\nuser_id: {user_id}")
         if not user_id:
             return jsonify({"message":"User not found"}), 404
         
-        cursor.execute("DELETE FROM [User] WHERE id = ?", (user_id))
+        cursor.execute("DELETE FROM [User] WHERE id = ?", (user_id[0],))
         conn.commit()
         print(f"User Account deleted successfully: ({current_user.id}, {current_user.name})")
         return jsonify({"message":"User Account deleted successfully"}), 200
